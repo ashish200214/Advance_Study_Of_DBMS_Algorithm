@@ -490,12 +490,50 @@ If the graph has **no cycle**, the schedule is conflict serializable.
 
 A schedule is **view serializable** if it is **view equivalent to a serial schedule**.
 
-The important things are:
+**Condition of view equivalent**
 
-1. **Initial read** — Which transaction reads the initial value?
-2. **Read-from relationship** — Which transaction's write is read by another transaction?
-3. **Final write** — Which transaction performs the final write on the data item?
+1. Initial Read :
+	An initial read of both schedules must be the same.
+	suppose two schedule, s1 and s2.
+In schedule s1, if a transaction t1 is reading the data item A, then in S2, transaction T1 should also read A.
 
+```
+┌───────────┬───────────┐        ┌───────────┬───────────┐
+│    T1     │    T2     │        │    T1     │    T2     │
+├───────────┼───────────┤        ├───────────┼───────────┤
+│ Read(A)   │ Write(A)  │        │ Read(A)   │ Write(A)  │
+└───────────┴───────────┘        └───────────┴───────────┘
+   Schedule S1                       Schedule S2
+```
+
+2. Updated Read
+	  In schedule S1, if Ti is reading A which is updated by Tj then in S2 also,  Ti should read A which is updated by Tj.
+```
+┌───────────┬───────────┬───────────┐        ┌───────────┬───────────┬───────────┐
+│    T1     │    T2     │    T3     │        │    T1     │    T2     │    T3     │
+├───────────┼───────────┼───────────┤        ├───────────┼───────────┼───────────┤
+│ Write(A)  │           │           │        │ Write(A)  │           │           │
+│           │ Write(A)  │           │        │           │ Write(A)  │           │
+│           │           │ Read(A)   │        │           │           │ Read(A)   │
+└───────────┴───────────┴───────────┘        └───────────┴───────────┴───────────┘
+       Schedule S1                                Schedule S2
+```
+
+3. Final Write
+	A final write must be the same between both the schedules. 
+	 In schedule S1, if a transaction T1 updates A at last then in S2, final writes operation should also be done by T1.
+```
+
+┌───────────┬───────────┬───────────┐        ┌───────────┬───────────┬───────────┐
+│    T1     │    T2     │    T3     │        │    T1     │    T2     │    T3     │
+├───────────┼───────────┼───────────┤        ├───────────┼───────────┼───────────┤
+│ Write(A)  │           │           │        │           │ Read(A)   │           │
+│           │ Read(A)   │           │        │ Write(A)  │           │           │
+│           │           │ Write(A)  │        │           │           │ Write(A)  │
+└───────────┴───────────┴───────────┘        └───────────┴───────────┴───────────┘
+       Schedule S1                                Schedule S2
+       
+```
 If these relationships are the same as some serial schedule, the schedule is **view serializable**.
 
 > **Simple meaning:** Check whether the transactions see the same values and produce the same final writes as a serial schedule.
@@ -518,3 +556,280 @@ R(A) + R(A) → 🟢 Non-conflict
 
 R(A) + W(B) → 🟢 Non-conflict
 W(A) + W(B) → 🟢 Non-conflict
+
+## Recoverability of schedule
+Sometimes a transaction may not execute completely due to a software issue, system crash or hardware failure.
+In that case, the failed transaction has to be rollback. But some other transaction may also have used value produced by the failed transaction. so we also have to rollback those transactions.
+
+### Types of recoverability schedule
+1. Irrecoverable 
+	**Irrecoverable Schedule:** Suppose we have two transactions, T1 and T2. If T2 reads a value produced by T1, but **T2 commits before T1 commits**, then the schedule is called an **irrecoverable schedule**.
+```
+┌────────────────┬──────────────────┬────────────────┬──────────────────┬──────────────┐
+│       T1       │ T1's buffer     │       T2       │ T2's buffer     │   Database   │
+│                │      space      │                │      space      │              │
+├────────────────┼──────────────────┼────────────────┼──────────────────┼──────────────┤
+│ Read(A);       │ A = 6500        │                │                  │ A = 6500     │
+│ A = A - 500;   │ A = 6000        │                │                  │ A = 6500     │
+│ Write(A);      │ A = 6000        │                │                  │ A = 6000     │
+│                │                  │ Read(A);       │ A = 6000        │ A = 6000     │
+│                │                  │ A = A + 1000;  │ A = 7000        │ A = 6000     │
+│                │                  │ Write(A);      │ A = 7000        │ A = 7000     │
+│                │                  │ Commit;        │ A = 7000        │ A = 7000     │
+│ Failure Point  │                  │                │                  │              │
+│ Commit;        │                  │                │                  │              │
+└────────────────┴──────────────────┴────────────────┴──────────────────┴──────────────┘
+```
+
+2. Recoverable with cascading rollback
+	If **T2 reads a value written by T1**, then **T2 must commit only after T1 commits**. If T1 fails/aborts, T2 must also be rolled back because it used T1's uncommitted value. This is called **cascading rollback**.
+
+## What is Deadlock ?
+A **deadlock** in transaction processing is a situation where **two or more transactions are waiting indefinitely for each other to release resources (such as locks), so none of them can proceed**.
+
+Suppose there are two transactions:
+
+- **Transaction T1**
+    - Locks Resource A
+    - Tries to lock Resource B (but B is already locked by T2)
+- **Transaction T2**
+    - Locks Resource B
+    - Tries to lock Resource A (but A is already locked by T1)
+Now:
+
+- T1 is waiting for T2 to release Resource B.
+- T2 is waiting for T1 to release Resource A.
+
+Since each transaction is waiting for the other, **neither can continue**, creating a deadlock.
+
+
+## Deadlock resolution
+These three techniques are used for **deadlock handling/prevention**. The main idea is to decide **which transaction should wait and which should be aborted** when a transaction requests a resource currently held by another transaction.
+
+Assume:
+
+```text
+T1 = Older transaction
+T2 = Younger transaction
+```
+
+Older means the transaction **started earlier**. Younger means it **started later**.
+
+---
+
+# 1. Timeout Technique
+
+In the **timeout technique**, a transaction is allowed to wait for a lock only for a **limited amount of time**.
+
+If it cannot obtain the required resource within that time, the DBMS assumes that the transaction may be involved in a deadlock and **aborts/rolls it back**.
+
+### Example
+
+```text
+T1 → holds Resource A
+
+T2 → requests Resource A
+     ↓
+   T2 waits
+     ↓
+   Timeout occurs
+     ↓
+   T2 is aborted
+```
+
+After aborting T2:
+
+```text
+T2 releases its locks
+        ↓
+T1 can continue
+```
+
+### Simple definition
+
+**Timeout technique is a deadlock handling technique in which a transaction is aborted if it waits for a resource longer than a predefined time limit.**
+
+### Advantage
+
+- Simple to implement.
+    
+- Does not require maintaining a wait-for graph.
+    
+
+### Disadvantage
+
+- A transaction may be aborted even when there is **no actual deadlock**.
+    
+
+---
+
+# 2. Wait-Die Scheme
+
+**Wait-Die** is a **timestamp-based deadlock prevention scheme**.
+
+The important rule is:
+
+> **Older transaction waits, younger transaction dies.**
+
+Here, **die = abort/rollback**.
+
+Suppose T1 is older and T2 is younger.
+
+### Case 1: Older needs a resource held by younger
+
+```text
+T1 (Older) → needs Resource A
+             Resource A is held by
+T2 (Younger)
+
+Result:
+T1 WAITS
+```
+
+So:
+
+```text
+Older → Waits
+Younger → continues
+```
+
+### Case 2: Younger needs a resource held by older
+
+```text
+T2 (Younger) → needs Resource A
+               Resource A is held by
+T1 (Older)
+
+Result:
+T2 DIES
+```
+
+So:
+
+```text
+Younger → Dies (aborts)
+Older → continues
+```
+
+### Easy way to remember
+
+```text
+WAIT-DIE
+
+Older  → WAIT
+Younger → DIE
+```
+
+This matches your image:
+
+```text
+                    Wait-Die
+                       |
+        ┌──────────────┴──────────────┐
+        ↓                             ↓
+Older needs resource            Younger needs resource
+held by Younger                  held by Older
+        ↓                             ↓
+Older WAITS                     Younger DIES
+```
+
+---
+
+# 3. Wound-Wait Scheme
+
+**Wound-Wait** is also a **timestamp-based deadlock prevention scheme**, but its rule is almost the opposite of Wait-Die.
+
+The important rule is:
+
+> **Older transaction wounds younger transaction; younger transaction waits for older transaction.**
+
+Here, **wound = abort/rollback** the younger transaction.
+
+### Case 1: Older needs a resource held by younger
+
+```text
+T1 (Older) → needs Resource A
+             Resource A is held by
+T2 (Younger)
+
+Result:
+T1 WOUNDS T2
+```
+
+Therefore:
+
+```text
+T2 → Dies/aborts
+T1 → gets Resource A
+```
+
+### Case 2: Younger needs a resource held by older
+
+```text
+T2 (Younger) → needs Resource A
+               Resource A is held by
+T1 (Older)
+
+Result:
+T2 WAITS
+```
+
+Therefore:
+
+```text
+Younger → Waits
+Older → continues
+```
+
+### Easy way to remember
+
+```text
+WOUND-WAIT
+
+Older  → WOUND (Younger dies)
+Younger → WAIT
+```
+
+This matches your image:
+
+```text
+                    Wound-Wait
+                       |
+        ┌──────────────┴──────────────┐
+        ↓                             ↓
+Older needs resource            Younger needs resource
+held by Younger                  held by Older
+        ↓                             ↓
+Older WOUNDS                     Younger WAITS
+Younger DIES
+```
+
+---
+
+# Wait-Die vs Wound-Wait
+
+|Situation|Wait-Die|Wound-Wait|
+|---|---|---|
+|Older needs resource held by Younger|**Older waits**|**Older wounds Younger**|
+|Younger needs resource held by Older|**Younger dies**|**Younger waits**|
+|Older transaction|Waits|Aborts younger transaction|
+|Younger transaction|May be aborted|May have to wait|
+
+### 🧠 Best trick to remember
+
+```text
+WAIT-DIE
+Older  → WAIT
+Younger → DIE
+```
+
+```text
+WOUND-WAIT
+Older  → WOUND
+Younger → WAIT
+```
+
+So the key difference is:
+
+**Wait-Die:** Older waits, Younger dies.  
+**Wound-Wait:** Older wounds, Younger waits.
